@@ -80,6 +80,24 @@ h2.sec{font-size:.95rem;margin:.8rem 0 .4rem;color:var(--green-dark)}
 .b-working{background:var(--green);color:#fff}
 .b-done{background:var(--green-dark);color:#fff}
 .empty{padding:.9rem;text-align:center;color:var(--muted);font-size:.85rem;background:var(--card);border:1px dashed var(--line);border-radius:var(--radius)}
+/* notices */
+.notice{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:.6rem .7rem;box-shadow:var(--shadow);margin-bottom:.5rem}
+.notice.pinned{border:2px solid var(--amber);background:var(--amber-bg)}
+.notice .n-ttl{font-weight:900;font-size:.95rem;line-height:1.35}
+.notice .n-pin{display:inline-block;background:var(--amber);color:#fff;font-size:.68rem;font-weight:800;border-radius:999px;padding:.1rem .5rem;margin-right:.35rem;vertical-align:.12em}
+.notice .n-body{font-size:.86rem;line-height:1.6;white-space:pre-wrap;margin-top:.25rem}
+.notice .n-meta{font-size:.72rem;color:var(--muted);margin-top:.35rem}
+.notice .n-acts{display:flex;gap:.35rem;margin-top:.5rem;flex-wrap:wrap}
+.notice .n-acts .btn{flex:1;min-height:38px}
+.notice-banner{display:flex;gap:.5rem;align-items:flex-start;background:var(--amber-bg);border:1.5px solid var(--amber);border-radius:var(--radius);padding:.55rem .65rem;margin-top:.55rem;cursor:pointer;text-align:left;width:100%;color:var(--ink)}
+.notice-banner .nb-ic{font-size:1.15rem;line-height:1.3;flex:none}
+.notice-banner .nb-main{flex:1;min-width:0}
+.notice-banner .nb-lbl{font-size:.68rem;font-weight:800;color:var(--amber)}
+.notice-banner .nb-ttl{display:block;font-weight:900;font-size:.9rem;line-height:1.35}
+.notice-banner .nb-meta{font-size:.7rem;color:var(--muted)}
+@media (prefers-color-scheme: dark){ .notice.pinned,.notice-banner{background:#3a2f14} }
+.checkrow{display:flex;align-items:center;gap:.5rem;margin:.6rem 0 .2rem;font-size:.88rem;font-weight:700}
+.checkrow input{width:22px;height:22px;flex:none}
 /* calendar */
 .cal-head{display:flex;align-items:center;justify-content:space-between;margin:.4rem 0}
 .cal-head .ttl{font-weight:900;font-size:1.05rem}
@@ -225,6 +243,7 @@ table.sched td.t{white-space:nowrap;font-variant-numeric:tabular-nums;font-weigh
   <div id="appBody" style="display:none">
     <!-- ホーム -->
     <section class="view" id="view-home">
+      <div id="homeNotice"></div>
       <div class="summary">
         <div class="sum-box"><div class="lbl">🟢 今いる人</div><div class="val" id="sumNow">—</div></div>
         <div class="sum-box"><div class="lbl">⏰ 次に来る人</div><div class="val" id="sumNext">—</div></div>
@@ -286,6 +305,13 @@ table.sched td.t{white-space:nowrap;font-variant-numeric:tabular-nums;font-weigh
         <button class="btn" id="printBtn">🖨 プリント</button>
       </div>
     </section>
+
+    <!-- お知らせ・通達 -->
+    <section class="view" id="view-notices">
+      <h2 class="sec">📢 お知らせ・通達</h2>
+      <div class="btnrow" id="noticeAddRow" style="display:none;margin:0 0 .6rem"><button class="btn primary block" id="addNoticeBtn">＋ 新規投稿</button></div>
+      <div id="noticeList"></div>
+    </section>
   </div>
 
   <div id="loadingView" class="loading"><span class="spin"></span>読み込み中…</div>
@@ -298,6 +324,7 @@ table.sched td.t{white-space:nowrap;font-variant-numeric:tabular-nums;font-weigh
   <button data-v="cal"><span class="ic">📅</span>カレンダー</button>
   <button data-v="members"><span class="ic">👥</span>メンバー</button>
   <button data-v="list"><span class="ic">📋</span>リスト</button>
+  <button data-v="notices"><span class="ic">📢</span>お知らせ</button>
 </nav>
 
 <!-- 詳細シート -->
@@ -334,7 +361,7 @@ function clearAccess(){
 }
 function isUnauthorized(j){ return !!(j && j.error === 'unauthorized'); }
 
-var state = { members: [], shifts: [], settings: null, view: 'home', calCursor: null, calSel: null, listPeriod: '2days', adminOk: false };
+var state = { members: [], shifts: [], notices: [], settings: null, view: 'home', calCursor: null, calSel: null, listPeriod: '2days', adminOk: false };
 state.calCursor = new Date(); state.calCursor.setDate(1);
 state.calSel = todayStr();
 
@@ -384,7 +411,7 @@ function loadData(){
   $('loadingView').style.display='block'; $('appBody').style.display='none'; $('setupView').style.display='none'; $('gateView').style.display='none';
   $('appHeader').style.display='';
   return apiGet().then(function(data){
-    state.members = data.members||[]; state.shifts = data.shifts||[]; state.settings = data.settings||null;
+    state.members = data.members||[]; state.shifts = data.shifts||[]; state.notices = data.notices||[]; state.settings = data.settings||null;
     $('loadingView').style.display='none'; $('appBody').style.display='block';
     $('bottomNav').style.display='flex'; $('fabAdd').style.display='block';
     renderAll();
@@ -445,6 +472,7 @@ function dayBlock(dateStr, label){
   return html;
 }
 function renderHome(){
+  renderHomeNotice();
   var now = new Date(), t = todayStr(now), tm = addDays(t,1);
   /* 要約 */
   var todays = shiftsOn(t);
@@ -715,7 +743,7 @@ function openAdmin(){
   $('adminCancel').onclick = function(){ $('adminOverlay').classList.remove('open'); };
   $('adminGo').onclick = function(){
     apiPost({ action:'adminCheck', passcode: $('adminPw').value }).then(function(res){
-      if(res && res.ok){ state.adminOk = true; renderAdmin(); }
+      if(res && res.ok){ state.adminOk = true; renderAdmin(); renderNotices(); }
       else $('adminErr').textContent = 'パスワードが違います';
     }).catch(errToast);
   };
@@ -749,8 +777,89 @@ function renderAdmin(){
   });
 }
 
+/* ================= お知らせ・通達 ================= */
+function fmtDateTime(ts){
+  if(!ts) return '';
+  var d = new Date(ts);
+  return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日 '+pad(d.getHours())+':'+pad(d.getMinutes());
+}
+function noticeById(id){ for(var i=0;i<state.notices.length;i++) if(state.notices[i].id===id) return state.notices[i]; return null; }
+function noticeMeta(n){
+  var parts = [];
+  if(n.createdAt) parts.push(fmtDateTime(n.createdAt));
+  if(n.author) parts.push('投稿者：'+n.author);
+  return parts.join(' ・ ');
+}
+function renderHomeNotice(){
+  var box = $('homeNotice');
+  if(!box) return;
+  var n = state.notices.length ? state.notices[0] : null;
+  if(!n){ box.innerHTML = ''; return; }
+  box.innerHTML = '<button class="notice-banner" id="noticeBanner">'
+    + '<span class="nb-ic">📢</span><span class="nb-main">'
+    + '<span class="nb-lbl">'+(n.pinned?'📌 重要なお知らせ':'お知らせ')+'</span>'
+    + '<span class="nb-ttl">'+esc(n.title)+'</span>'
+    + (noticeMeta(n)?'<span class="nb-meta">'+esc(noticeMeta(n))+'</span>':'')
+    + '</span><span style="align-self:center;color:var(--amber);font-weight:900">›</span></button>';
+  $('noticeBanner').addEventListener('click', function(){ switchView('notices'); });
+}
+function renderNotices(){
+  $('noticeAddRow').style.display = state.adminOk ? 'block' : 'none';
+  if(!state.notices.length){ $('noticeList').innerHTML = '<div class="empty">お知らせはまだありません</div>'; return; }
+  $('noticeList').innerHTML = state.notices.map(function(n){
+    var html = '<div class="notice'+(n.pinned?' pinned':'')+'">'
+      + '<div class="n-ttl">'+(n.pinned?'<span class="n-pin">📌 重要</span>':'')+esc(n.title)+'</div>'
+      + (n.body?'<div class="n-body">'+esc(n.body)+'</div>':'')
+      + (noticeMeta(n)?'<div class="n-meta">'+esc(noticeMeta(n))+'</div>':'');
+    if(state.adminOk){
+      html += '<div class="n-acts">'
+        + '<button class="btn" data-nedit="'+n.id+'">✏️ 編集</button>'
+        + '<button class="btn" data-npin="'+n.id+'">'+(n.pinned?'📌 ピンを外す':'📌 ピン留め')+'</button>'
+        + '<button class="btn danger" data-ndel="'+n.id+'">🗑 削除</button></div>';
+    }
+    return html + '</div>';
+  }).join('');
+  $('noticeList').querySelectorAll('[data-nedit]').forEach(function(b){
+    b.addEventListener('click', function(){ openNoticeForm(+b.getAttribute('data-nedit')); });
+  });
+  $('noticeList').querySelectorAll('[data-npin]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var n = noticeById(+b.getAttribute('data-npin')); if(!n) return;
+      apiPost({ action:'updateNotice', id:n.id, pinned: n.pinned?0:1 }).then(function(){ toast(n.pinned?'ピンを外しました':'ピン留めしました'); return loadData(); }).catch(errToast);
+    });
+  });
+  $('noticeList').querySelectorAll('[data-ndel]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var n = noticeById(+b.getAttribute('data-ndel')); if(!n) return;
+      showConfirm('お知らせ「'+n.title+'」を削除しますか？', '削除する', function(){
+        apiPost({ action:'deleteNotice', id:n.id }).then(function(){ toast('削除しました'); return loadData(); }).catch(errToast);
+      });
+    });
+  });
+}
+function openNoticeForm(editId){
+  if(!state.adminOk){ toast('投稿・編集は管理者ログインが必要です'); return; }
+  var n = editId ? noticeById(editId) : null;
+  $('formSheet').innerHTML =
+    '<h3>'+(n?'お知らせを編集':'お知らせを投稿')+'</h3>'
+    + '<label class="f">タイトル</label><input type="text" id="nTitle" placeholder="例：事務所の開所時間について" value="'+(n?esc(n.title):'')+'">'
+    + '<label class="f">本文</label><textarea id="nBody" rows="5" placeholder="お知らせの内容">'+(n?esc(n.body):'')+'</textarea>'
+    + '<label class="checkrow"><input type="checkbox" id="nPinned"'+(n&&n.pinned?' checked':'')+'>📌 重要（ピン留めして先頭に固定）</label>'
+    + '<label class="f">投稿者名（任意）</label><input type="text" id="nAuthor" placeholder="例：事務局" value="'+(n?esc(n.author||''):'')+'"'+(n?' disabled':'')+'>'
+    + '<div class="btnrow"><button class="btn primary" id="nSave">'+(n?'保存する':'投稿する')+'</button><button class="btn gray" id="nCancel">キャンセル</button></div>';
+  $('formOverlay').classList.add('open');
+  $('nCancel').onclick = function(){ $('formOverlay').classList.remove('open'); };
+  $('nSave').onclick = function(){
+    var title = $('nTitle').value.trim(); if(!title){ toast('タイトルを入力してください'); return; }
+    var payload = { title:title, body:$('nBody').value.trim(), pinned: $('nPinned').checked?1:0 };
+    if(n){ payload.action = 'updateNotice'; payload.id = n.id; }
+    else { payload.action = 'addNotice'; payload.author = $('nAuthor').value.trim(); }
+    apiPost(payload).then(function(){ toast(n?'保存しました':'投稿しました'); $('formOverlay').classList.remove('open'); return loadData(); }).catch(errToast);
+  };
+}
+
 /* ================= 全体描画・画面切替 ================= */
-function renderAll(){ renderHome(); renderCal(); renderMembers(); renderList(); }
+function renderAll(){ renderHome(); renderCal(); renderMembers(); renderList(); renderNotices(); }
 function switchView(v){
   state.view = v;
   document.querySelectorAll('.view').forEach(function(el){ el.classList.remove('active'); });
@@ -768,6 +877,7 @@ $('fabAdd').addEventListener('click', function(){ openShiftForm(null); });
 $('reloadBtn').addEventListener('click', function(){ loadData().then(function(){ toast('更新しました'); }); });
 $('adminBtn').addEventListener('click', openAdmin);
 $('addMemberBtn').addEventListener('click', function(){ openMemberForm(null); });
+$('addNoticeBtn').addEventListener('click', function(){ openNoticeForm(null); });
 $('calPrev').addEventListener('click', function(){ state.calCursor.setMonth(state.calCursor.getMonth()-1); renderCal(); });
 $('calNext').addEventListener('click', function(){ state.calCursor.setMonth(state.calCursor.getMonth()+1); renderCal(); });
 $('periodSeg').querySelectorAll('button').forEach(function(b){
